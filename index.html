@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101411">
+  <title>Uber Offer Checker</title>
+  <style>
+    /* Theme colors and the small set of shared design values. */
+    :root {
+      color-scheme: dark;
+      --bg: #101411;
+      --panel: #191f1b;
+      --panel-raised: #222a24;
+      --line: #303a32;
+      --text: #f3f7f3;
+      --muted: #98a49a;
+      --green: #83f0a0;
+      --red: #ff7777;
+      --yellow: #ffd66e;
+      --accent: #b9f4c6;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-synthesis: none;
+    }
+
+    /* Keep the app compact, thumb-friendly, and readable on small screens. */
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-tap-highlight-color: transparent;
+    }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    .app {
+      width: min(100%, 760px);
+      min-height: 100vh;
+      min-height: 100dvh;
+      margin: 0 auto;
+      padding: 14px 16px calc(132px + env(safe-area-inset-bottom));
+    }
+    .topbar, .top-actions, .section-heading, .mode-row, .metric-row, .log-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .topbar { margin-bottom: 14px; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-mark {
+      display: grid;
+      width: 38px;
+      height: 38px;
+      place-items: center;
+      border-radius: 12px;
+      background: #1d3825;
+      color: var(--green);
+      font-size: 20px;
+      font-weight: 900;
+    }
+    h1 { margin: 0; font-size: 18px; letter-spacing: -.35px; }
+    .eyebrow { color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .11em; text-transform: uppercase; }
+    .quiet-button {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel);
+      color: var(--muted);
+      min-height: 38px;
+      padding: 0 12px;
+      font-size: 12px;
+      font-weight: 750;
+    }
+    button { cursor: pointer; }
+    button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--green);
+      outline-offset: 2px;
+    }
+
+    /* Each amount card selects the active value pad; the large keypad is shared. */
+    .amounts {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 9px;
+      margin-bottom: 12px;
+    }
+    .amount-card {
+      min-width: 0;
+      min-height: 82px;
+      padding: 10px 9px;
+      text-align: left;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+    }
+    .amount-card.active {
+      border-color: var(--green);
+      box-shadow: inset 0 0 0 1px var(--green);
+      background: #1a271d;
+    }
+    .amount-label { display: block; color: var(--muted); font-size: 11px; font-weight: 750; }
+    .amount-display {
+      display: block;
+      overflow: hidden;
+      margin-top: 5px;
+      font-size: clamp(23px, 7vw, 32px);
+      font-weight: 850;
+      letter-spacing: -.06em;
+      line-height: 1;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* Quick offer modifiers and night-mode choices. */
+    .options {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+    .toggle {
+      display: inline-flex;
+      flex: 1;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 0 7px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--panel);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 750;
+      white-space: nowrap;
+    }
+    .toggle[aria-pressed="true"] { border-color: #4f845d; background: #1c3021; color: var(--green); }
+    .toggle-icon { font-size: 14px; }
+    .mode-wrap {
+      flex: 1.05;
+      display: flex;
+      padding: 3px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--panel);
+    }
+    .mode-button {
+      flex: 1;
+      min-height: 30px;
+      padding: 0 5px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 800;
+    }
+    .mode-button[aria-pressed="true"] { background: var(--panel-raised); color: var(--text); }
+
+    /* A big shared keypad makes the three amounts easy to enter with one thumb. */
+    .entry-head { margin: 0 1px 7px; }
+    .entry-hint { color: var(--muted); font-size: 11px; font-weight: 650; }
+    .keypad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(4, minmax(42px, 1fr));
+      gap: 7px;
+      height: clamp(188px, 30vh, 236px);
+      margin-bottom: 10px;
+    }
+    .key {
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--panel-raised);
+      font-size: 21px;
+      font-weight: 800;
+      touch-action: manipulation;
+    }
+    .key:active { transform: scale(.97); background: #303a32; }
+    .key.utility { color: var(--muted); font-size: 14px; }
+    .key.next { background: #d4f6db; color: #142018; border-color: #d4f6db; font-size: 14px; }
+    .key.next:active { background: var(--green); }
+
+    /* Live values update as amounts and modifiers change. */
+    .summary {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel);
+    }
+    .metric { min-width: 0; text-align: center; }
+    .metric-label { display: block; color: var(--muted); font-size: 9px; font-weight: 750; }
+    .metric-value { display: block; overflow: hidden; margin-top: 4px; font-size: clamp(13px, 3.9vw, 17px); font-weight: 850; text-overflow: ellipsis; white-space: nowrap; }
+    .required { display: flex; justify-content: space-between; gap: 8px; margin: 8px 2px 0; color: var(--muted); font-size: 11px; }
+    .required strong { color: var(--text); font-size: 12px; }
+
+    /* Settings are tucked away until needed; values persist on this device. */
+    details.settings {
+      margin-top: 10px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--panel);
+    }
+    details.settings summary {
+      padding: 11px 12px;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 750;
+      list-style-position: inside;
+    }
+    .settings-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; padding: 0 11px 11px; }
+    .setting-label { display: grid; gap: 5px; color: var(--muted); font-size: 10px; font-weight: 700; }
+    .setting-input {
+      width: 100%;
+      min-height: 38px;
+      padding: 0 9px;
+      border: 1px solid var(--line);
+      border-radius: 9px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      font-weight: 750;
+    }
+    .storage-note { grid-column: 1 / -1; min-height: 13px; color: var(--muted); font-size: 10px; }
+
+    /* The verdict stays above the phone's home indicator while the log can scroll. */
+    .verdict-bar {
+      position: fixed;
+      z-index: 5;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--line);
+      background: rgba(16, 20, 17, .96);
+      backdrop-filter: blur(12px);
+    }
+    .verdict-inner { width: min(100%, 728px); margin: 0 auto; }
+    .verdict-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .verdict {
+      flex: 1;
+      min-height: 48px;
+      padding: 7px 12px;
+      border: 0;
+      border-radius: 12px;
+      background: #243129;
+      color: var(--green);
+      font-size: 22px;
+      font-weight: 950;
+      letter-spacing: .02em;
+    }
+    .verdict.skip { background: #3a2222; color: var(--red); }
+    .verdict.borderline { background: #382f1b; color: var(--yellow); }
+    .save-button {
+      min-height: 48px;
+      padding: 0 15px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--panel-raised);
+      font-size: 12px;
+      font-weight: 850;
+      white-space: nowrap;
+    }
+    .reason { min-height: 16px; margin: 5px 2px 0; color: var(--muted); font-size: 11px; font-weight: 650; }
+
+    /* Saved offers appear below the main app area and remain available after reload. */
+    .log-section { margin-top: 18px; padding-bottom: 24px; }
+    .section-heading { margin-bottom: 8px; }
+    h2 { margin: 0; font-size: 14px; }
+    .log-list { display: grid; gap: 6px; }
+    .log-item {
+      gap: 8px;
+      padding: 10px 11px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--panel);
+      font-size: 11px;
+    }
+    .log-main { font-weight: 800; }
+    .log-detail { margin-top: 3px; color: var(--muted); }
+    .log-verdict { font-size: 10px; font-weight: 900; }
+    .empty-log { padding: 14px; border: 1px dashed var(--line); border-radius: 11px; color: var(--muted); text-align: center; font-size: 11px; }
+    .clear-log { border: 0; background: none; color: var(--muted); font-size: 11px; font-weight: 700; }
+
+    @media (min-width: 600px) {
+      .app { padding-top: 22px; }
+      .topbar { margin-bottom: 19px; }
+      .amount-card { min-height: 95px; padding: 13px; }
+      .options { gap: 10px; margin-bottom: 15px; }
+      .toggle { min-height: 42px; font-size: 12px; }
+      .mode-button { min-height: 34px; font-size: 11px; }
+      .keypad { height: 220px; }
+      .key { font-size: 23px; }
+      .metric-label { font-size: 10px; }
+    }
+    @media (max-height: 690px) and (max-width: 599px) {
+      .app { padding-top: 9px; }
+      .topbar { margin-bottom: 9px; }
+      .brand-mark { width: 34px; height: 34px; }
+      .amounts { margin-bottom: 8px; }
+      .amount-card { min-height: 72px; padding: 8px; }
+      .options { margin-bottom: 8px; }
+      .toggle { min-height: 34px; font-size: 10px; }
+      .mode-button { min-height: 26px; }
+      .keypad { height: 174px; gap: 5px; margin-bottom: 7px; }
+      .key { border-radius: 10px; }
+      .summary { padding: 7px; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <!-- App identity and quick reset controls. -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">U</div>
+        <div>
+          <div class="eyebrow">Driver toolkit</div>
+          <h1>Offer Checker</h1>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="quiet-button" id="new-offer" type="button">New offer</button>
+      </div>
+    </header>
+
+    <!-- Tap a card to choose which amount the keypad edits. -->
+    <section class="amounts" aria-label="Offer amounts">
+      <button class="amount-card active" data-field="pay" type="button" aria-pressed="true">
+        <span class="amount-label">Pay ($)</span><span class="amount-display" id="display-pay">$0</span>
+      </button>
+      <button class="amount-card" data-field="miles" type="button" aria-pressed="false">
+        <span class="amount-label">Miles</span><span class="amount-display" id="display-miles">0</span>
+      </button>
+      <button class="amount-card" data-field="minutes" type="button" aria-pressed="false">
+        <span class="amount-label">Minutes</span><span class="amount-display" id="display-minutes">0</span>
+      </button>
+    </section>
+
+    <!-- Modifiers account for the extra time or unpaid return drive. -->
+    <section class="options" aria-label="Offer conditions">
+      <button class="toggle" id="apartment-toggle" type="button" aria-pressed="false">
+        <span class="toggle-icon" aria-hidden="true">⌂</span> Apartment
+      </button>
+      <button class="toggle" id="deadzone-toggle" type="button" aria-pressed="false">
+        <span class="toggle-icon" aria-hidden="true">↩</span> Dead zone
+      </button>
+      <div class="mode-wrap" role="group" aria-label="Night mode">
+        <button class="mode-button" data-mode="slow" type="button" aria-pressed="false">Slow</button>
+        <button class="mode-button" data-mode="normal" type="button" aria-pressed="true">Normal</button>
+        <button class="mode-button" data-mode="busy" type="button" aria-pressed="false">Busy</button>
+      </div>
+    </section>
+
+    <!-- The keypad supports touch and physical keyboard entry. -->
+    <div class="entry-head">
+      <span class="eyebrow" id="active-hint">Entering pay</span>
+      <span class="entry-hint">Tap a field, then enter its amount</span>
+    </div>
+    <section class="keypad" aria-label="Number keypad">
+      <button class="key" data-key="1" type="button">1</button>
+      <button class="key" data-key="2" type="button">2</button>
+      <button class="key" data-key="3" type="button">3</button>
+      <button class="key" data-key="4" type="button">4</button>
+      <button class="key" data-key="5" type="button">5</button>
+      <button class="key" data-key="6" type="button">6</button>
+      <button class="key" data-key="7" type="button">7</button>
+      <button class="key" data-key="8" type="button">8</button>
+      <button class="key" data-key="9" type="button">9</button>
+      <button class="key utility" data-key="clear" type="button">Clear</button>
+      <button class="key" data-key="0" type="button">0</button>
+      <button class="key utility" data-key="backspace" type="button" aria-label="Backspace">⌫</button>
+    </section>
+    <div class="top-actions" style="gap:8px;margin-bottom:10px">
+      <button class="quiet-button" id="decimal" type="button" style="flex:1;font-size:18px">.</button>
+      <button class="quiet-button" id="next" type="button" style="flex:2;color:var(--text)">Next&nbsp; →</button>
+    </div>
+
+    <!-- Key decision metrics and the minimum acceptable offer amount. -->
+    <section class="summary" aria-label="Offer calculations">
+      <div class="metric"><span class="metric-label">$/MILE</span><span class="metric-value" id="per-mile">—</span></div>
+      <div class="metric"><span class="metric-label">$/HOUR</span><span class="metric-value" id="per-hour">—</span></div>
+      <div class="metric"><span class="metric-label">GAS</span><span class="metric-value" id="gas-cost">—</span></div>
+      <div class="metric"><span class="metric-label">NET AFTER GAS</span><span class="metric-value" id="net-pay">—</span></div>
+    </section>
+    <div class="required"><span id="required-label">Minimum pay to pass</span><strong id="required-pay">—</strong></div>
+
+    <!-- Expand to edit rule thresholds and fuel assumptions. -->
+    <details class="settings" id="settings">
+      <summary>Settings &nbsp;·&nbsp; <span id="rule-summary">$2.00/mi · $20/hr</span></summary>
+      <div class="settings-grid">
+        <label class="setting-label">Minimum $ per mile
+          <input class="setting-input" id="min-mile" type="number" min="0" step="0.05" inputmode="decimal">
+        </label>
+        <label class="setting-label">Minimum $ per hour
+          <input class="setting-input" id="min-hour" type="number" min="0" step="1" inputmode="decimal">
+        </label>
+        <label class="setting-label">Gas price / gallon
+          <input class="setting-input" id="gas-price" type="number" min="0" step="0.05" inputmode="decimal">
+        </label>
+        <label class="setting-label">Vehicle MPG
+          <input class="setting-input" id="mpg" type="number" min="1" step="1" inputmode="decimal">
+        </label>
+        <div class="storage-note" id="storage-note" role="status" aria-live="polite"></div>
+      </div>
+    </details>
+
+    <!-- The session log is below the decision area so it never blocks the verdict. -->
+    <section class="log-section" aria-labelledby="log-title">
+      <div class="section-heading">
+        <h2 id="log-title">Offer log <span class="eyebrow" id="log-count">0 saved</span></h2>
+        <button class="clear-log" id="clear-log" type="button">Clear log</button>
+      </div>
+      <div class="log-list" id="log-list"></div>
+    </section>
+  </main>
+
+  <!-- This pinned bar keeps the decision visible while the page is scrolled. -->
+  <footer class="verdict-bar">
+    <div class="verdict-inner">
+      <div class="verdict-top">
+        <button class="verdict" id="verdict" type="button" aria-live="polite">ENTER OFFER</button>
+        <button class="save-button" id="save-offer" type="button">Save offer</button>
+      </div>
+      <p class="reason" id="reason">Enter pay, miles, and minutes to check your offer.</p>
+    </div>
+  </footer>
+
+  <script>
+    // Defaults are kept separate so saved settings can be validated safely.
+    const DEFAULT_SETTINGS = { minMile: 2, minHour: 20, gasPrice: 3, mpg: 30 };
+    const STORAGE_KEYS = { settings: "uberOfferChecker.settings", log: "uberOfferChecker.log" };
+    const FIELDS = ["pay", "miles", "minutes"];
+    const FIELD_NAMES = { pay: "Pay", miles: "Miles", minutes: "Minutes" };
+    const MODE_FACTOR = { slow: 0.9, normal: 1, busy: 1.15 };
+    const state = {
+      values: { pay: "", miles: "", minutes: "" },
+      activeField: "pay",
+      freshField: true,
+      apartment: false,
+      deadzone: false,
+      mode: "normal",
+      settings: { ...DEFAULT_SETTINGS },
+      log: []
+    };
+
+    // Read saved values without allowing malformed browser data to break the app.
+    function readStored(key) {
+      try {
+        return localStorage.getItem(key);
+      } catch (error) {
+        showStorageMessage("Browser storage is unavailable; changes won't persist.");
+        return null;
+      }
+    }
+
+    // Persist user settings and log entries, reporting storage errors in Settings.
+    function writeStored(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+      } catch (error) {
+        showStorageMessage("Could not save to this browser's storage.");
+        return false;
+      }
+    }
+
+    // Show storage feedback in the settings panel, opening it only for an error.
+    function showStorageMessage(message, isError = true) {
+      const note = document.getElementById("storage-note");
+      if (!note) return;
+      note.textContent = message;
+      note.style.color = isError ? "var(--yellow)" : "var(--muted)";
+      if (isError) document.getElementById("settings").open = true;
+    }
+
+    // Restore valid user preferences and session history on startup.
+    function loadSavedData() {
+      const savedSettings = readStored(STORAGE_KEYS.settings);
+      const savedLog = readStored(STORAGE_KEYS.log);
+      if (savedSettings) {
+        try {
+          const parsed = JSON.parse(savedSettings);
+          for (const key of Object.keys(DEFAULT_SETTINGS)) {
+            const value = Number(parsed[key]);
+            if (Number.isFinite(value) && value >= 0 && (key !== "mpg" || value > 0)) {
+              state.settings[key] = value;
+            }
+          }
+        } catch (error) {
+          showStorageMessage("Saved settings could not be read; using defaults.");
+        }
+      }
+      if (savedLog) {
+        try {
+          const parsed = JSON.parse(savedLog);
+          if (Array.isArray(parsed)) {
+            state.log = parsed.filter(item =>
+              item && typeof item.pay === "number" && typeof item.miles === "number" &&
+              typeof item.minutes === "number" && ["TAKE IT", "SKIP IT", "BORDERLINE"].includes(item.verdict)
+            ).slice(0, 100);
+          }
+        } catch (error) {
+          showStorageMessage("Saved offer log could not be read.");
+        }
+      }
+      for (const key of Object.keys(DEFAULT_SETTINGS)) {
+        document.getElementById(key === "minMile" ? "min-mile" :
+          key === "minHour" ? "min-hour" :
+          key === "gasPrice" ? "gas-price" : "mpg").value = state.settings[key];
+      }
+    }
+
+    // Format money and derive the effective trip after selected modifiers.
+    const money = value => "$" + value.toFixed(2);
+    function getTrip() {
+      const pay = Number(state.values.pay) || 0;
+      const offerMiles = Number(state.values.miles) || 0;
+      const offerMinutes = Number(state.values.minutes) || 0;
+      const miles = offerMiles + (state.deadzone ? 5 : 0);
+      const minutes = offerMinutes + (state.apartment ? 7 : 0) + (state.deadzone ? 10 : 0);
+      return { pay, miles, minutes };
+    }
+
+    // Both rules normally gate acceptance; trips under 3 miles use the hourly rule.
+    function calculateOffer() {
+      const { pay, miles, minutes } = getTrip();
+      const hasOffer = state.values.pay !== "" && state.values.miles !== "" && state.values.minutes !== "" &&
+        Number(state.values.minutes) > 0;
+      const factor = MODE_FACTOR[state.mode];
+      const mileTarget = state.settings.minMile * factor;
+      const hourTarget = state.settings.minHour * factor;
+      const shortTrip = miles > 0 && miles < 3;
+      const perMile = miles > 0 ? pay / miles : 0;
+      const perHour = minutes > 0 ? pay / (minutes / 60) : 0;
+      const gasCost = state.settings.mpg > 0 ? miles * state.settings.gasPrice / state.settings.mpg : 0;
+      const minByMile = miles * mileTarget;
+      const minByHour = minutes * hourTarget / 60;
+      const minimumPay = shortTrip ? minByHour : Math.max(minByMile, minByHour);
+      const milePass = shortTrip || perMile >= mileTarget;
+      const hourPass = perHour >= hourTarget;
+      let verdict = "ENTER OFFER";
+      let reason = "Enter pay, miles, and minutes to check your offer.";
+      if (hasOffer) {
+        if (milePass && hourPass) {
+          verdict = "TAKE IT";
+          reason = shortTrip ? "Short trip: hourly rule passes." : "Passes both pay rules.";
+        } else {
+          const failedRatios = [];
+          if (!shortTrip && !milePass) failedRatios.push(perMile / mileTarget);
+          if (!hourPass) failedRatios.push(perHour / hourTarget);
+          const nearOneRule = failedRatios.some(ratio => ratio >= 0.85);
+          verdict = nearOneRule ? "BORDERLINE" : "SKIP IT";
+          if (state.deadzone && !hourPass && perHour >= hourTarget * 0.85) {
+            reason = "Dead zone return cuts your hourly rate.";
+          } else if (!shortTrip && !milePass && perMile < mileTarget * 0.85) {
+            reason = "Fails $/mile.";
+          } else if (!hourPass && perHour < hourTarget * 0.85) {
+            reason = "Fails $/hour.";
+          } else if (!shortTrip && !milePass) {
+            reason = "Close, but below $/mile.";
+          } else {
+            reason = "Close, but below $/hour.";
+          }
+        }
+      }
+      return { hasOffer, pay, miles, minutes, perMile, perHour, gasCost, minimumPay, shortTrip, verdict, reason };
+    }
+
+    // Refresh amount cards, metrics, and the fixed verdict together on every change.
+    function render() {
+      for (const field of FIELDS) {
+        const display = document.getElementById("display-" + field);
+        const value = state.values[field];
+        display.textContent = field === "pay" ? (value ? "$" + value : "$0") : (value || "0");
+        const card = document.querySelector('[data-field="' + field + '"]');
+        card.classList.toggle("active", field === state.activeField);
+        card.setAttribute("aria-pressed", String(field === state.activeField));
+      }
+      document.getElementById("active-hint").textContent = "Entering " + FIELD_NAMES[state.activeField].toLowerCase();
+      document.getElementById("apartment-toggle").setAttribute("aria-pressed", String(state.apartment));
+      document.getElementById("deadzone-toggle").setAttribute("aria-pressed", String(state.deadzone));
+      for (const button of document.querySelectorAll(".mode-button")) {
+        button.setAttribute("aria-pressed", String(button.dataset.mode === state.mode));
+      }
+      const result = calculateOffer();
+      document.getElementById("per-mile").textContent = result.hasOffer ? money(result.perMile) : "—";
+      document.getElementById("per-hour").textContent = result.hasOffer ? money(result.perHour) : "—";
+      document.getElementById("gas-cost").textContent = result.hasOffer ? money(result.gasCost) : "—";
+      document.getElementById("net-pay").textContent = result.hasOffer ? money(result.pay - result.gasCost) : "—";
+      document.getElementById("required-pay").textContent = result.hasOffer ? money(result.minimumPay) : "—";
+      document.getElementById("required-label").textContent = result.shortTrip
+        ? "Minimum pay (short-trip hourly rule)" : "Minimum pay to pass both rules";
+      const verdict = document.getElementById("verdict");
+      verdict.textContent = result.verdict;
+      verdict.className = "verdict" + (result.verdict === "SKIP IT" ? " skip" : result.verdict === "BORDERLINE" ? " borderline" : "");
+      document.getElementById("reason").textContent = result.reason;
+      document.getElementById("rule-summary").textContent =
+        money(state.settings.minMile) + "/mi · " + money(state.settings.minHour) + "/hr";
+      renderLog();
+    }
+
+    // Start a fresh field after it is selected or advanced to; the first key replaces it.
+    function chooseField(field) {
+      state.activeField = field;
+      state.freshField = true;
+      render();
+    }
+    function enterKey(key) {
+      const field = state.activeField;
+      let value = state.values[field];
+      if (key === "clear") {
+        state.values[field] = "";
+        state.freshField = false;
+      } else if (key === "backspace") {
+        if (state.freshField) {
+          state.values[field] = "";
+        } else {
+          state.values[field] = value.slice(0, -1);
+        }
+        state.freshField = false;
+      } else if (key === ".") {
+        if (state.freshField) value = "";
+        if (!value.includes(".")) state.values[field] = value ? value + "." : "0.";
+        state.freshField = false;
+      } else if (/^\d$/.test(key)) {
+        state.values[field] = state.freshField ? key : value + key;
+        state.freshField = false;
+      }
+      render();
+    }
+
+    // Advance in the requested Pay → Miles → Minutes order.
+    function nextField() {
+      const index = FIELDS.indexOf(state.activeField);
+      chooseField(FIELDS[(index + 1) % FIELDS.length]);
+    }
+
+    // Save the current complete offer and render newest entries first.
+    function saveOffer() {
+      const result = calculateOffer();
+      if (!result.hasOffer) {
+        showStorageMessage("Enter pay, miles, and a positive number of minutes before saving.");
+        return;
+      }
+      state.log.unshift({
+        pay: result.pay, miles: Number(state.values.miles), minutes: Number(state.values.minutes),
+        verdict: result.verdict, savedAt: Date.now()
+      });
+      state.log = state.log.slice(0, 100);
+      if (writeStored(STORAGE_KEYS.log, state.log)) showStorageMessage("Offer saved.", false);
+      render();
+    }
+
+    // Render the saved session history with the verdict color for quick scanning.
+    function renderLog() {
+      const list = document.getElementById("log-list");
+      document.getElementById("log-count").textContent = state.log.length + (state.log.length === 1 ? " saved" : " saved");
+      list.replaceChildren();
+      if (state.log.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-log";
+        empty.textContent = "Saved offers will show up here.";
+        list.appendChild(empty);
+        return;
+      }
+      for (const item of state.log) {
+        const row = document.createElement("article");
+        row.className = "log-item";
+        const details = document.createElement("div");
+        const main = document.createElement("div");
+        main.className = "log-main";
+        main.textContent = money(item.pay) + " · " + item.miles + " mi · " + item.minutes + " min";
+        const sub = document.createElement("div");
+        sub.className = "log-detail";
+        sub.textContent = item.savedAt ? new Date(item.savedAt).toLocaleString() : "Saved offer";
+        details.append(main, sub);
+        const verdict = document.createElement("span");
+        verdict.className = "log-verdict";
+        verdict.textContent = item.verdict;
+        verdict.style.color = item.verdict === "TAKE IT" ? "var(--green)" :
+          item.verdict === "SKIP IT" ? "var(--red)" : "var(--yellow)";
+        row.append(details, verdict);
+        list.appendChild(row);
+      }
+    }
+
+    // Connect tap controls, keyboard input, settings, and persistent log actions.
+    document.querySelectorAll(".amount-card").forEach(card => {
+      card.addEventListener("click", () => chooseField(card.dataset.field));
+    });
+    document.querySelectorAll(".key[data-key]").forEach(button => {
+      button.addEventListener("click", () => enterKey(button.dataset.key));
+    });
+    document.getElementById("decimal").addEventListener("click", () => enterKey("."));
+    document.getElementById("next").addEventListener("click", nextField);
+    document.getElementById("new-offer").addEventListener("click", () => {
+      state.values = { pay: "", miles: "", minutes: "" };
+      state.activeField = "pay";
+      state.freshField = true;
+      state.apartment = false;
+      state.deadzone = false;
+      state.mode = "normal";
+      render();
+    });
+    document.getElementById("apartment-toggle").addEventListener("click", () => {
+      state.apartment = !state.apartment;
+      render();
+    });
+    document.getElementById("deadzone-toggle").addEventListener("click", () => {
+      state.deadzone = !state.deadzone;
+      render();
+    });
+    document.querySelectorAll(".mode-button").forEach(button => {
+      button.addEventListener("click", () => {
+        state.mode = button.dataset.mode;
+        render();
+      });
+    });
+    document.getElementById("save-offer").addEventListener("click", saveOffer);
+    document.getElementById("clear-log").addEventListener("click", () => {
+      state.log = [];
+      writeStored(STORAGE_KEYS.log, state.log);
+      render();
+    });
+    document.addEventListener("keydown", event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.key === "Enter") {
+        if (document.activeElement && document.activeElement.classList.contains("setting-input")) return;
+        event.preventDefault();
+        nextField();
+      } else if (/^\d$/.test(event.key)) {
+        if (document.activeElement && document.activeElement.classList.contains("setting-input")) return;
+        enterKey(event.key);
+      } else if (event.key === ".") {
+        if (document.activeElement && document.activeElement.classList.contains("setting-input")) return;
+        enterKey(".");
+      } else if (event.key === "Backspace") {
+        if (document.activeElement && document.activeElement.classList.contains("setting-input")) return;
+        event.preventDefault();
+        enterKey("backspace");
+      } else if (event.key === "Escape") {
+        enterKey("clear");
+      }
+    });
+
+    // Validate rule and fuel edits before updating the live decision.
+    const settingInputs = {
+      "min-mile": "minMile", "min-hour": "minHour", "gas-price": "gasPrice", "mpg": "mpg"
+    };
+    for (const [id, setting] of Object.entries(settingInputs)) {
+      document.getElementById(id).addEventListener("change", event => {
+        const value = Number(event.target.value);
+        if (!Number.isFinite(value) || value < 0 || (setting === "mpg" && value <= 0)) {
+          event.target.value = state.settings[setting];
+          showStorageMessage("Enter a valid non-negative value (MPG must be above zero).");
+          return;
+        }
+        state.settings[setting] = value;
+        writeStored(STORAGE_KEYS.settings, state.settings);
+        showStorageMessage("Settings saved.", false);
+        render();
+      });
+    }
+
+    // Initialize saved settings, log, and the empty-offer display.
+    loadSavedData();
+    render();
+  </script>
+</body>
+</html>

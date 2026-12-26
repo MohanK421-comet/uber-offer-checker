@@ -357,7 +357,7 @@
     </header>
 
     <div class="voice-entry">
-      <button class="voice-button" id="voice-button" type="button">Tap and say offer</button>
+      <button class="voice-button" id="voice-button" type="button" aria-pressed="false">Tap and say offer</button>
       <p class="voice-status" id="voice-status" role="status" aria-live="polite"></p>
     </div>
 
@@ -480,6 +480,7 @@
       settings: { ...DEFAULT_SETTINGS },
       log: []
     };
+    let activeVoiceSession = null;
 
     // Read saved values without allowing malformed browser data to break the app.
     function readStored(key) {
@@ -793,7 +794,59 @@
       window.speechSynthesis.speak(new SpeechSynthesisUtterance(verdict + ", " + rate));
     }
 
+    function finishVoiceInput(session, options = {}) {
+      if (session.finished) return;
+      session.finished = true;
+      window.clearTimeout(session.timeout);
+      if (activeVoiceSession === session) activeVoiceSession = null;
+
+      const button = document.getElementById("voice-button");
+      const status = document.getElementById("voice-status");
+      button.classList.remove("listening");
+      button.textContent = "Tap and say offer";
+      button.setAttribute("aria-pressed", "false");
+
+      const transcript = session.transcript.trim();
+      if (transcript) {
+        const offer = parseOfferTranscript(transcript);
+        if (offer) {
+          state.values = offer;
+          state.activeField = "pay";
+          state.freshField = true;
+          render();
+          speakVerdict(calculateOffer());
+          status.textContent = options.statusMessage
+            ? options.statusMessage + " Heard: " + transcript
+            : "Heard: " + transcript;
+        } else {
+          status.textContent = options.statusMessage
+            ? options.statusMessage + " Heard: " + transcript
+            : "Didn't catch that, try again. Heard: " + transcript;
+          status.classList.add("error");
+        }
+      } else {
+        status.textContent = options.statusMessage || options.noTranscriptMessage || "Didn't catch that, try again.";
+        if (options.statusMessage || options.noTranscriptMessage) status.classList.add("error");
+      }
+
+      if (options.stop) {
+        try {
+          session.recognition.stop();
+        } catch (error) {
+          const stopError = "Speech recognition stop error: " + (error.name || String(error));
+          status.textContent = options.noTranscriptMessage
+            ? options.noTranscriptMessage + " (" + stopError + ")"
+            : stopError + (transcript ? " Heard: " + transcript : "");
+          status.classList.add("error");
+        }
+      }
+    }
+
     function startVoiceInput() {
+      if (activeVoiceSession) {
+        finishVoiceInput(activeVoiceSession, { stop: true });
+        return;
+      }
       const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!Recognition) return;
       const button = document.getElementById("voice-button");
@@ -801,47 +854,41 @@
       const recognition = new Recognition();
       recognition.lang = "en-US";
       recognition.continuous = false;
-      recognition.interimResults = false;
+      recognition.interimResults = true;
       recognition.maxAlternatives = 1;
-      button.disabled = true;
+      const session = { recognition, transcript: "", timeout: null, finished: false };
+      activeVoiceSession = session;
       button.classList.add("listening");
       button.textContent = "Listening...";
+      button.setAttribute("aria-pressed", "true");
       status.className = "voice-status";
       status.textContent = "";
+      session.timeout = window.setTimeout(() => {
+        finishVoiceInput(session, {
+          stop: true,
+          noTranscriptMessage: "Heard nothing - check mic permission / try Safari not home-screen app"
+        });
+      }, 8000);
       recognition.onresult = event => {
-        const transcript = event.results[0][0].transcript;
-        status.textContent = "Heard: " + transcript;
-        const offer = parseOfferTranscript(transcript);
-        if (!offer) {
-          status.textContent = "Didn't catch that, try again. Heard: " + transcript;
-          status.classList.add("error");
-          return;
+        if (session.finished) return;
+        const transcriptParts = [];
+        for (let index = 0; index < event.results.length; index += 1) {
+          if (event.results[index][0] && event.results[index][0].transcript) {
+            transcriptParts.push(event.results[index][0].transcript);
+          }
         }
-        state.values = offer;
-        state.activeField = "pay";
-        state.freshField = true;
-        render();
-        speakVerdict(calculateOffer());
+        session.transcript = transcriptParts.join(" ").trim();
+        status.textContent = session.transcript ? "Listening: " + session.transcript : "";
       };
       recognition.onerror = event => {
-        status.textContent = event.error === "not-allowed"
-          ? "Microphone access was denied. Check browser permissions."
-          : "Didn't catch that, try again.";
-        status.classList.add("error");
+        const errorName = event.error || event.name || "unknown";
+        finishVoiceInput(session, { statusMessage: "Speech error: " + errorName });
       };
-      recognition.onend = () => {
-        button.disabled = false;
-        button.classList.remove("listening");
-        button.textContent = "Tap and say offer";
-      };
+      recognition.onend = () => finishVoiceInput(session);
       try {
         recognition.start();
       } catch (error) {
-        button.disabled = false;
-        button.classList.remove("listening");
-        button.textContent = "Tap and say offer";
-        status.textContent = "Microphone couldn't start. Check browser permissions and try again.";
-        status.classList.add("error");
+        finishVoiceInput(session, { statusMessage: "Speech error: " + (error.name || String(error)) });
       }
     }
 

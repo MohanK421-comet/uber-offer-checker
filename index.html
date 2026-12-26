@@ -78,6 +78,33 @@
       outline-offset: 2px;
     }
 
+    .voice-entry { margin-bottom: 14px; }
+    .voice-button {
+      width: 100%;
+      min-height: 104px;
+      border: 1px solid #4f845d;
+      border-radius: 18px;
+      background: #1c3021;
+      color: var(--green);
+      font-size: clamp(20px, 6vw, 27px);
+      font-weight: 900;
+      touch-action: manipulation;
+    }
+    .voice-button::before { content: "🎙"; display: block; margin-bottom: 5px; font-size: 34px; }
+    .voice-button:active { transform: scale(.99); }
+    .voice-button.listening { animation: voice-pulse 1s ease-in-out infinite alternate; }
+    @keyframes voice-pulse {
+      to { box-shadow: 0 0 0 5px rgba(131, 240, 160, .2); background: #25452e; }
+    }
+    .voice-status {
+      min-height: 15px;
+      margin: 5px 2px 0;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .voice-status:empty { display: none; }
+    .voice-status.error { color: var(--yellow); }
+
     /* Each amount card selects the active value pad; the large keypad is shared. */
     .amounts {
       display: grid;
@@ -328,6 +355,11 @@
         <button class="quiet-button" id="new-offer" type="button">New offer</button>
       </div>
     </header>
+
+    <div class="voice-entry">
+      <button class="voice-button" id="voice-button" type="button">Tap and say offer</button>
+      <p class="voice-status" id="voice-status" role="status" aria-live="polite"></p>
+    </div>
 
     <!-- Tap a card to choose which amount the keypad edits. -->
     <section class="amounts" aria-label="Offer amounts">
@@ -641,6 +673,178 @@
       chooseField(FIELDS[(index + 1) % FIELDS.length]);
     }
 
+    const SMALL_NUMBER_WORDS = {
+      zero: 0, oh: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7,
+      eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14,
+      fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+      thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90
+    };
+
+    function parseNumberPhrase(phrase) {
+      const tokens = phrase.toLowerCase().match(/\d+(?:\.\d+)?|[a-z]+/g) || [];
+      const words = tokens.filter(token => token !== "and");
+      if (!words.length) return null;
+      if (words.length === 1 && /^\d+(?:\.\d+)?$/.test(words[0])) {
+        const value = Number(words[0]);
+        return Number.isFinite(value) ? value : null;
+      }
+      if (!words.every(word => Object.prototype.hasOwnProperty.call(SMALL_NUMBER_WORDS, word))) return null;
+      if (words.length === 1) return SMALL_NUMBER_WORDS[words[0]];
+      if (words.length === 2) {
+        const tens = SMALL_NUMBER_WORDS[words[0]];
+        const ones = SMALL_NUMBER_WORDS[words[1]];
+        return tens >= 20 && tens % 10 === 0 && ones > 0 && ones < 10 ? tens + ones : null;
+      }
+      return null;
+    }
+
+    function parseCentsPhrase(phrase) {
+      const tokens = phrase.toLowerCase().match(/\d+(?:\.\d+)?|[a-z]+/g) || [];
+      if (tokens.length === 2 && (tokens[0] === "oh" || tokens[0] === "zero")) {
+        const cents = parseNumberPhrase(tokens[1]);
+        if (cents !== null && Number.isInteger(cents) && cents < 10) return cents;
+      }
+      return parseNumberPhrase(phrase);
+    }
+
+    function parsePayPhrase(phrase) {
+      const text = phrase.toLowerCase().trim();
+      const dollarMatch = text.match(/^(.+?)\s+dollars?\b(?:\s+(.*))?$/);
+      if (dollarMatch) {
+        const dollars = parseNumberPhrase(dollarMatch[1]);
+        if (dollars === null || !Number.isInteger(dollars)) return null;
+        const centsText = (dollarMatch[2] || "").replace(/\bcents?\b/g, "").trim();
+        if (!centsText) return dollars;
+        const centsPhrase = centsText.replace(/^and\s+/, "");
+        const cents = parseCentsPhrase(centsPhrase);
+        return cents !== null && Number.isInteger(cents) && cents < 100
+          ? dollars + cents / 100 : null;
+      }
+
+      const tokens = text.match(/\d+(?:\.\d+)?|[a-z]+/g) || [];
+      if (tokens.length === 1) return parseNumberPhrase(text);
+      if (tokens.length === 3 && (tokens[1] === "oh" || tokens[1] === "zero")) {
+        const dollars = parseNumberPhrase(tokens[0]);
+        const cents = parseNumberPhrase(tokens[2]);
+        if (dollars !== null && dollars < 10 && cents !== null && cents < 10) {
+          return dollars + cents / 100;
+        }
+      }
+      if (tokens.length >= 2 && /^\d$/.test(tokens[0])) {
+        const dollars = Number(tokens[0]);
+        const cents = parseNumberPhrase(tokens.slice(1).join(" "));
+        if (cents !== null && Number.isInteger(cents) && cents < 100) return dollars + cents / 100;
+      }
+      if (tokens.length >= 2 && Object.prototype.hasOwnProperty.call(SMALL_NUMBER_WORDS, tokens[0]) &&
+          SMALL_NUMBER_WORDS[tokens[0]] < 10) {
+        const dollars = SMALL_NUMBER_WORDS[tokens[0]];
+        const cents = parseNumberPhrase(tokens.slice(1).join(" "));
+        if (cents !== null && Number.isInteger(cents) && cents < 100) return dollars + cents / 100;
+      }
+      return parseNumberPhrase(text);
+    }
+
+    function parseOfferTranscript(transcript) {
+      const text = transcript.toLowerCase().replace(/[,$]/g, " ").replace(/[.!?]/g, " ").trim();
+      const milesIndex = text.search(/\bmiles?\b/);
+      const minutesIndex = text.search(/\bminutes?\b/);
+      if (milesIndex < 0 || minutesIndex <= milesIndex) return null;
+      const beforeMiles = (text.slice(0, milesIndex).match(/\d+(?:\.\d+)?|[a-z]+/g) || []).filter(token => token !== "and");
+      const milesLabel = text.slice(milesIndex).match(/\bmiles?\b/)[0];
+      const minutesPhrase = text.slice(milesIndex + milesLabel.length, minutesIndex).trim();
+      const minutes = parseNumberPhrase(minutesPhrase);
+      let pay = null;
+      let miles = null;
+      for (let split = beforeMiles.length - 1; split > 0; split -= 1) {
+        const possiblePay = parsePayPhrase(beforeMiles.slice(0, split).join(" "));
+        const possibleMiles = parseNumberPhrase(beforeMiles.slice(split).join(" "));
+        if (possiblePay !== null && possibleMiles !== null) {
+          pay = possiblePay;
+          miles = possibleMiles;
+          break;
+        }
+      }
+      if (pay === null || miles === null || minutes === null ||
+          !Number.isFinite(pay) || !Number.isFinite(miles) || !Number.isFinite(minutes)) return null;
+      return { pay: pay.toFixed(2).replace(/\.00$/, ""), miles: String(miles), minutes: String(minutes) };
+    }
+
+    function numberToWords(value) {
+      const small = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+        "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+      const tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+      if (value < 20) return small[value];
+      if (value < 100) return tens[Math.floor(value / 10)] + (value % 10 ? " " + small[value % 10] : "");
+      if (value < 1000) return small[Math.floor(value / 100)] + " hundred" +
+        (value % 100 ? " " + numberToWords(value % 100) : "");
+      return String(value);
+    }
+
+    function speakVerdict(result) {
+      if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") return;
+      const centsValue = Math.round(result.perMile * 100);
+      const dollars = Math.floor(centsValue / 100);
+      const cents = centsValue % 100;
+      const rate = dollars === 0
+        ? numberToWords(cents) + " cents per mile"
+        : numberToWords(dollars) + (cents ? " " + numberToWords(cents) : "") + " per mile";
+      const verdict = result.verdict === "TAKE IT" ? "Take it" : result.verdict === "SKIP IT" ? "Skip it" : "Borderline";
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(verdict + ", " + rate));
+    }
+
+    function startVoiceInput() {
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!Recognition) return;
+      const button = document.getElementById("voice-button");
+      const status = document.getElementById("voice-status");
+      const recognition = new Recognition();
+      recognition.lang = "en-US";
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      button.disabled = true;
+      button.classList.add("listening");
+      button.textContent = "Listening...";
+      status.className = "voice-status";
+      status.textContent = "";
+      recognition.onresult = event => {
+        const transcript = event.results[0][0].transcript;
+        status.textContent = "Heard: " + transcript;
+        const offer = parseOfferTranscript(transcript);
+        if (!offer) {
+          status.textContent = "Didn't catch that, try again. Heard: " + transcript;
+          status.classList.add("error");
+          return;
+        }
+        state.values = offer;
+        state.activeField = "pay";
+        state.freshField = true;
+        render();
+        speakVerdict(calculateOffer());
+      };
+      recognition.onerror = event => {
+        status.textContent = event.error === "not-allowed"
+          ? "Microphone access was denied. Check browser permissions."
+          : "Didn't catch that, try again.";
+        status.classList.add("error");
+      };
+      recognition.onend = () => {
+        button.disabled = false;
+        button.classList.remove("listening");
+        button.textContent = "Tap and say offer";
+      };
+      try {
+        recognition.start();
+      } catch (error) {
+        button.disabled = false;
+        button.classList.remove("listening");
+        button.textContent = "Tap and say offer";
+        status.textContent = "Microphone couldn't start. Check browser permissions and try again.";
+        status.classList.add("error");
+      }
+    }
+
     // Save the current complete offer and render newest entries first.
     function saveOffer() {
       const result = calculateOffer();
@@ -699,6 +903,14 @@
     });
     document.getElementById("decimal").addEventListener("click", () => enterKey("."));
     document.getElementById("next").addEventListener("click", nextField);
+    const voiceButton = document.getElementById("voice-button");
+    if (window.SpeechRecognition || window.webkitSpeechRecognition) {
+      voiceButton.addEventListener("click", startVoiceInput);
+    } else {
+      voiceButton.hidden = true;
+      const voiceStatus = document.getElementById("voice-status");
+      voiceStatus.textContent = "Voice not supported here, use the pad";
+    }
     document.getElementById("new-offer").addEventListener("click", () => {
       state.values = { pay: "", miles: "", minutes: "" };
       state.activeField = "pay";
